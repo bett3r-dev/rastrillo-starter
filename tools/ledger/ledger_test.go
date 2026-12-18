@@ -30,7 +30,14 @@ func git(t *testing.T, r ledger.Repo, args ...string) string {
 	t.Helper()
 	c := exec.Command("git", args...)
 	c.Dir = r.Dir
-	c.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
+	// The repository's own user.email, not one GIT_AUTHOR_* or
+	// GIT_COMMITTER_* in the caller's environment would put first.
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_AUTHOR_") && !strings.HasPrefix(kv, "GIT_COMMITTER_") {
+			c.Env = append(c.Env, kv)
+		}
+	}
+	c.Env = append(c.Env, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	out, err := c.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
