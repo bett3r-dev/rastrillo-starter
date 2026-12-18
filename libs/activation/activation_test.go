@@ -245,7 +245,24 @@ func TestIdleIgnoresATimerFromAnEarlierIdleStretch(t *testing.T) {
 // closes a timeout later.
 func TestIdleMiddlewareHoldsWhileAStreamIsOpen(t *testing.T) {
 	const timeout = 30 * time.Millisecond
-	i := NewIdle(timeout)
+	// Hold the process awake from the moment the Idle exists: the boot
+	// timer starts in NewIdle, and on a loaded machine starting the test
+	// server can outlast it. In the rare run where the timer fires
+	// between NewIdle and begin, start over with a fresh Idle.
+	var i *Idle
+	for attempt := 0; ; attempt++ {
+		i = NewIdle(timeout)
+		i.begin()
+		select {
+		case <-i.Done():
+			if attempt == 9 {
+				t.Fatal("the boot timer fired before begin ten times in a row")
+			}
+			continue
+		default:
+		}
+		break
+	}
 	release := make(chan struct{})
 	started := make(chan struct{})
 	srv := httptest.NewServer(i.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -265,10 +282,6 @@ func TestIdleMiddlewareHoldsWhileAStreamIsOpen(t *testing.T) {
 		}
 	}()
 
-	// Hold the process awake until the stream is open: on a loaded
-	// machine the request can reach the middleware after the boot
-	// timer's timeout, which would close Done before the stream began.
-	i.begin()
 	go func() {
 		res, err := http.Get(srv.URL)
 		if err == nil {
