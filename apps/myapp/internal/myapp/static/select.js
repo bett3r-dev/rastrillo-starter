@@ -42,8 +42,10 @@
    Content added after load is enhanced when the page dispatches
    rst:select-scan on document ({detail: {root}} to look only there).
 
-   field-select.html emits the strings from the base catalog
-   (rastrillo.ui.select_*) on attributes: the browser has no catalog. */
+   Every string is looked up on the attribute first, then in the page's
+   table (self.fiestaStrings[lang], the same keys minus data-rst-,
+   which i18n/<lang>.js fills), then the English fallback written here
+   (fiestaWord, below). */
 (function () {
   "use strict";
 
@@ -175,10 +177,41 @@
   const offered = (value, marked, required, searching, disabled) =>
     value !== "" || (marked ? !searching : !(required || !!disabled));
 
-  // The pure half, for ui/select_node.mjs. A browser has no `module` and
-  // never takes this branch.
+  // The strings: the attribute, then the page's table, then the
+  // fallback (the header says why). datetime.js carries the same two
+  // functions, so each enhancement stays one script tag;
+  // check/strings_test.go holds the two copies identical.
+
+  // The table for a tag: an exact match whatever its case, else the
+  // first in its primary language (pt-BR reads pt-PT), else null.
+  function fiestaPickLang(tag, registry) {
+    var want = String(tag || "").toLowerCase();
+    if (!want) return null;
+    var keys = Object.keys(registry || {}), i;
+    for (i = 0; i < keys.length; i++) {
+      if (keys[i].toLowerCase() === want) return keys[i];
+    }
+    var primary = want.split("-")[0];
+    for (i = 0; i < keys.length; i++) {
+      if (keys[i].toLowerCase().split("-")[0] === primary) return keys[i];
+    }
+    return null;
+  }
+
+  function fiestaWord(el, key, fallback) {
+    var v = el.getAttribute("data-rst-" + key);
+    if (v !== null && v !== "") return v;
+    var registry = (typeof self !== "undefined" && self.fiestaStrings) || {};
+    var lang = fiestaPickLang(document.documentElement.lang, registry);
+    var table = lang ? registry[lang] : null;
+    return table && table[key] !== undefined && table[key] !== "" ? table[key] : fallback;
+  }
+
+  // The pure half, for check/node/select_node.mjs, and the lookup for
+  // check/node/strings_node.mjs. A browser has no `module` and never
+  // takes this branch.
   if (typeof module !== "undefined" && module && module.exports) {
-    module.exports = { fold: fold, rank: rank, order: order, settle: settle, isPrompt: isPrompt, offered: offered };
+    module.exports = { fold: fold, rank: rank, order: order, settle: settle, isPrompt: isPrompt, offered: offered, fiestaPickLang: fiestaPickLang, fiestaWord: fiestaWord };
   }
   if (typeof document === "undefined") return;
 
@@ -192,6 +225,54 @@
     const d = e.detail;
     told = d && isFinite(d.top) && isFinite(d.bottom) ? { top: +d.top, bottom: +d.bottom } : null;
   });
+
+  // What a box is to the boxes in it, by CSS: the containing block of
+  // fixed (f) and absolute (a) ones, a clip with overflow visible (p,
+  // paint containment), whether its overflow clips (o), whether it is a
+  // box (b). Each property counts only where it applies: transforms,
+  // motion paths and overflow skip non-atomic inlines, table columns and
+  // ruby's parts; containment, table rows and groups too (css-contain-2
+  // §3); filters skip none. A will-change name counts by its property's
+  // rule, without case, offset as offset-path's shorthand, a -webkit-
+  // alias only where the engine has it (Chromium has none for
+  // backdrop-filter). Chromium takes a set offset-position (a digit in
+  // it) as a motion path; WebKit does not, and gets a shorter list.
+  // Size queries no longer contain layout (css-conditional-5).
+  const holds = (cs) => {
+    const d = cs.display, b = d !== "contents", cv = cs.contentVisibility;
+    const o = b && !/^(inline|run-in)( list-item)?$|^(ruby$|table-col|ruby-)/.test(d), c = o && !/^table-(row|head|foot)/.test(d);
+    const w = (cs.willChange || "").toLowerCase().split(/,\s*/).filter((v) => CSS.supports(v, "initial")).map((v) => v.replace(/^-webkit-/, ""));
+    // Named in will-change, or (v) set to other than none.
+    const X = (s, v) => s.split(" ").some((k) => w.includes(k) || (v && !/^(none|)$/.test(cs.getPropertyValue(k))));
+    const p = c && (/paint|strict|content/.test(cs.contain) || cv === "auto" || cv === "hidden");
+    const f = p || (c && (/layout/.test(cs.contain) || X("contain content-visibility"))) ||
+      (o && (cs.transformStyle === "preserve-3d" || /\d/.test(cs.offsetPosition) || X("transform translate rotate scale perspective offset-path", 1) || X("transform-style offset offset-position"))) ||
+      (b && X("filter backdrop-filter -webkit-backdrop-filter", 1));
+    return { f, a: f || (b && (cs.position !== "static" || X("position"))), p, o, b };
+  };
+  // A box in the top layer (a modal dialog, an open popover) is out of
+  // every ancestor's reach.
+  const onTop = (a) => [":modal", ":popover-open"].some((q) => { try { return a.matches(q); } catch (e) { return false; } });
+
+  // The ancestors that clip a list: only its chain of containing blocks
+  // can, walked through slots as it is drawn. Taking every ancestor that
+  // scrolls held a list fixed or anchored out of a sideways-scrolling bar
+  // (its overflow-y computes to auto) to the 4px of bar under its box:
+  // 0px tall, in Docs' phone toolbar.
+  const clippers = (list, pos) => {
+    const out = [];
+    for (let a = list; (a = a.assignedSlot || a.parentElement || (a.parentNode && a.parentNode.host)) && a !== document.body; ) {
+      const cs = getComputedStyle(a), h = holds(cs);
+      // Fixed skips to a holder; absolute, to a holder or a positioned box.
+      // A boxless ancestor is passed over: its position is no one's.
+      if (h.b && (pos === "fixed" ? h.f : pos !== "absolute" || h.a)) {
+        if (h.p || (h.o && /auto|scroll|hidden|clip/.test(cs.overflowY))) out.push(a);
+        pos = cs.position;
+      }
+      if (onTop(a)) break;
+    }
+    return out;
+  };
 
   const ACTS = new Set(["ArrowDown", "ArrowUp", "Home", "End", "Enter", "Tab"]);
 
@@ -222,7 +303,7 @@
 
     const id = native.id || "rst-select-" + Math.random().toString(36).slice(2);
     const listId = id + "-listbox";
-    const say = (key, fallback) => native.getAttribute("data-rst-select-" + key) || fallback;
+    const say = (key, fallback) => fiestaWord(native, "select-" + key, fallback);
     const manyFmt = say("results", "{n} results");
     const oneFmt = say("result-one", "1 result");
 
@@ -231,6 +312,12 @@
     // knows the list it belongs in, and a search that lifts it out puts
     // it back there.
     const groups = [];
+    // An option under a disabled <optgroup> is disabled with it: the
+    // native select will not pick it, so no row may either.
+    const offLimits = (o) => o.disabled || !!(o.parentElement && o.parentElement.tagName === "OPTGROUP" && o.parentElement.disabled);
+    // The select's own state, read when it matters: a disabled
+    // <fieldset> disables the select without setting its attribute.
+    const locked = () => native.matches(":disabled");
     const opts = Array.from(native.options).map((o, i) => {
       const d = o.dataset;
       const g = o.parentElement.tagName === "OPTGROUP" ? o.parentElement : null;
@@ -247,10 +334,10 @@
         marked: d.rstPrompt !== undefined,
         // Whether it is a prompt can change: a sibling script may stop the
         // select being required, so the observer below re-derives it.
-        prompt: isPrompt(o.value, d.rstPrompt !== undefined, native.required, o.disabled),
+        prompt: isPrompt(o.value, d.rstPrompt !== undefined, native.required, offLimits(o)),
         first: d.rstFirst !== undefined,
         sepBefore: !!(o.previousElementSibling && o.previousElementSibling.tagName === "HR"),
-        disabled: o.disabled,
+        disabled: offLimits(o),
         blank: o.value === "",
         index: i,
         group: g,
@@ -281,6 +368,10 @@
     input.id = id + "-combo";
     input.autocomplete = "off";
     input.spellcheck = false;
+    // A disabled select's box is disabled with it (the flips observer
+    // below keeps the two together). A disabled <fieldset> needs no
+    // mirror: the box sits beside the select, inside the same fieldset.
+    input.disabled = native.disabled;
     // A compact box is too narrow for a search sentence, so it says what
     // it is for in the one word it is labelled with.
     input.placeholder = compact && native.getAttribute("aria-label")
@@ -495,7 +586,7 @@
     // stylesheet max-height) and there is more room above; then up, so a box
     // at the foot of a sheet does not open under a phone's keyboard. Held to
     // the room on its side. Room is the visual viewport, cut to every
-    // ancestor that scrolls. Only placement flips, never keyboard order or
+    // ancestor that clips the list. Only placement flips, never keyboard order or
     // ARIA. The same rule as Tito Go's searchselect. Worked out when the list opens and when the room
     // changes — never on a keystroke: the room is the same whatever is
     // typed, and a keystroke's one layout read is the highlight's.
@@ -514,6 +605,8 @@
         if (wrap.hasAttribute("rst-combo-up")) wrap.removeAttribute("rst-combo-up");
         list.style.maxBlockSize = "";
         const cs = getComputedStyle(list);
+        // Again after a resize: a media query can make the list fixed.
+        scrollers = clippers(list, cs.position);
         preferred = parseFloat(cs.maxBlockSize) || 240;
         gap = parseFloat(cs.marginTop) || 0;
         chrome = cs.boxSizing === "border-box" ? 0 : ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"].reduce((n, k) => n + (parseFloat(cs[k]) || 0), 0);
@@ -531,11 +624,14 @@
         bottom = Math.min(bottom, r.bottom);
       }
       const box = wrap.getBoundingClientRect();
-      // A bar pinned below the box (data-rst-select-floor) is not room;
-      // the highest wins, one above the box is ignored.
+      // A bar pinned below the box (data-rst-select-floor) or above it
+      // (data-rst-select-ceiling, a sticky header) is not room; the nearest
+      // wins, one on the wrong side is ignored.
       for (const f of floors) {
         const r = f.getBoundingClientRect();
-        if (r.height && r.top >= box.bottom - 1) bottom = Math.min(bottom, r.top);
+        if (!r.height) continue;
+        if (!f.hasAttribute("data-rst-select-ceiling")) { if (r.top >= box.bottom - 1) bottom = Math.min(bottom, r.top); }
+        else if (r.bottom <= box.top + 1) top = Math.max(top, r.bottom);
       }
       const below = bottom - box.bottom - gap;
       const above = box.top - top - gap;
@@ -697,17 +793,11 @@
     };
 
     const openList = (showAll) => {
-      if (open) return;
+      if (open || locked()) return;
       open = true;
       list.hidden = false;
       input.setAttribute("aria-expanded", "true");
-      // The ancestors that scroll, read once a list opens: which they are
-      // does not change while it is open.
-      scrollers = [];
-      for (let a = wrap.parentElement; a && a !== document.body; a = a.parentElement) {
-        if (/auto|scroll|hidden|clip/.test(getComputedStyle(a).overflowY)) scrollers.push(a);
-      }
-      floors = [...document.querySelectorAll("[data-rst-select-floor]")];
+      floors = [...document.querySelectorAll("[data-rst-select-floor],[data-rst-select-ceiling]")];
       preferred = 0;
       replace();
       window.addEventListener("resize", replace);
@@ -758,7 +848,9 @@
     };
 
     const choose = (o) => {
-      if (!o || o.disabled) return;
+      // A disabled select, or one in a disabled fieldset, changes for
+      // nobody: the row is refused here, whichever way it was reached.
+      if (!o || o.disabled || locked()) return;
       // An extra row does something instead of BEING something: there is
       // nothing to select, and the page decides what happens to the text.
       if (o.run) {
@@ -781,14 +873,36 @@
     };
 
     let resuming = false;
+    // Focusing the box selects the pick, so typing or Delete replaces it
+    // (typing into "Option 1" searched for "Option 1O"). WebKit places a
+    // focusing pointer's caret after focus, undoing a select() there, so
+    // the focusing click selects, and again a frame later once Mobile
+    // Safari has placed a tap's caret, only over a collapsed caret: a
+    // mouse skips the focus select(), so a drag that focuses the box keeps
+    // what it selected. A tap keeps it: Chromium holds a selection made
+    // later in a tap, and the next tap would not place the caret.
+    let pointerFocus = "";
+    const selectPick = () => {
+      if (document.activeElement === input && showingPick && input.selectionStart === input.selectionEnd) {
+        input.setSelectionRange(0, input.value.length);
+      }
+    };
+    input.addEventListener("pointerdown", (e) => {
+      pointerFocus = document.activeElement === input ? "" : e.pointerType || "mouse";
+    });
     input.addEventListener("focus", () => {
       if (resuming) return;
-      // Select the pick so the first keystroke replaces it; otherwise typing
-      // into "Option 1" searches for "Option 1O".
-      input.select();
+      if (pointerFocus !== "mouse") input.select();
       openList(true);
     });
-    input.addEventListener("click", () => openList(true));
+    input.addEventListener("click", () => {
+      if (pointerFocus) {
+        pointerFocus = "";
+        selectPick();
+        requestAnimationFrame(selectPick);
+      }
+      openList(true);
+    });
     input.addEventListener("input", () => {
       showingPick = false;
       // Once somebody types, the box holds their words, not the pick.
@@ -930,18 +1044,35 @@
       if (open) filter(query());
     };
 
-    // A write from outside (reset, autofill, a sibling script) dispatches
+    // A write from outside (autofill, a sibling script) dispatches
     // "change", and the display follows. choose()'s own lands as a no-op.
     // Listeners this box puts on the select, which outlives it: removed in
     // one go when the box steps aside, or every rebuild would leave one
     // more set answering the select's events for a box no longer there.
     const mine = new AbortController();
-    native.addEventListener("change", () => {
+    const follow = () => {
       showText();
       showPick();
       markSelected();
       input.setCustomValidity("");
       settleValidity();
+    };
+    native.addEventListener("change", follow, { signal: mine.signal });
+    // A form reset dispatches no change: the select goes back to its
+    // default, and the box, whose own default is empty, goes blank, so
+    // the page would show nothing while the form posted the default.
+    // The controls take their reset values only after the event has
+    // been dispatched, so the repaint waits a task, and a reset that a
+    // listener cancelled leaves everything as it was. On the document,
+    // since the select's form is read when the reset happens, not when
+    // the box was built.
+    document.addEventListener("reset", (e) => {
+      if (e.target !== native.form) return;
+      setTimeout(() => {
+        if (e.defaultPrevented || gone) return;
+        closeList(false);
+        follow();
+      }, 0);
     }, { signal: mine.signal });
 
     // A REQUIRED select still validates — it is still what the form posts —
@@ -969,10 +1100,14 @@
     // without touching it otherwise. That changes which blanks are prompts,
     // and so what the box shows and which row is selected.
     const flips = new MutationObserver(() => {
+      // The box is disabled with the select, and a list open at that
+      // moment closes: nothing in it can be chosen now.
+      input.disabled = native.disabled;
+      if (native.disabled) closeList(false);
       settleRequired();
       settleValidity();
       for (const o of opts) {
-        if (!o.run) o.prompt = isPrompt(o.el.value, o.marked, native.required, o.el.disabled);
+        if (!o.run) o.prompt = isPrompt(o.el.value, o.marked, native.required, offLimits(o.el));
       }
       markSelected();
       // An open list re-reads its rows: a blank that just became a prompt
@@ -1070,6 +1205,7 @@
     }, { signal: mine.signal });
     input.addEventListener("input", () => input.setCustomValidity(""));
     input.addEventListener("blur", () => {
+      pointerFocus = "";
       if (gone) return;
       input.setCustomValidity("");
       settleValidity();

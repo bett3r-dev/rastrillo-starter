@@ -4,9 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>{{.Title}} · myapp</title>
-<link rel="stylesheet" href="{{asset "static/tokens.css"}}">
+<link rel="stylesheet" href="{{asset "static/core.css"}}">
 <link rel="stylesheet" href="{{asset "static/theme.css"}}">
+<link rel="stylesheet" href="{{asset "static/shell-topbar.css"}}">
 <script defer src="{{asset "static/rastrillo.js"}}"></script>
+<script defer src="{{asset "static/fiesta.js"}}"></script>
 <script defer src="{{asset "static/busy.js"}}"></script>
 {{iconAssets}}
 <script defer src="{{asset "static/select.js"}}"></script>
@@ -25,13 +27,13 @@
 <header rst-shell-bar>
 {{block "brand" .}}<a rst-shell-brand href="/">myapp</a>{{end}}
 {{/* The narrow layout. Below 800px the bar's tail — nav, account,
-     locale — hides behind this disclosure; above it, tokens.css hides
+     locale — hides behind this disclosure; above it, core.css hides
      the summary and gives [rst-shell-tail] display: contents, so the
      three blocks generate no box of their own and lay out as flex
      items of the bar, exactly as they did before this element existed.
      Laid out as direct children, not made into them: see the depth
      note at the foot of this comment. Below 800px the open tail is a
-     card over the page (tokens.css) that closes on an outside tap,
+     card over the page (core.css) that closes on an outside tap,
      scripts or not, and on Escape through rastrillo.js; the sidebar has
      no such control, its phone navigation is an index page.
 

@@ -10,7 +10,7 @@ APP := myapp
 # A plain =, not ?=: Go's container images set GOTOOLCHAIN=local, and ?=
 # would quietly keep whatever Go they ship. To override for one run:
 #   make ci GOTOOLCHAIN=local
-export GOTOOLCHAIN = go1.26.10
+export GOTOOLCHAIN = go1.27.5
 
 # What `carlos ship -target` defaults to, and therefore what a release
 # must be built for. Building for your own machine and shipping that is a
@@ -180,7 +180,7 @@ fmt-check:
 # -tags browser,perf,oracle so the browser drive, the perf tests and
 # the black-box scenarios are read too; no file is left out by them,
 # so it covers everything the plain build does.
-STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.7.0
+STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 # staticcheck keeps its cache in the user cache directory, ~/.cache,
 # which a sandboxed CI runner mounts read-only: "failed to initialize
 # build cache ... read-only file system". Where the runner hands the job

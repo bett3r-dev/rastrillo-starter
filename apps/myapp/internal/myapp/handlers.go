@@ -245,7 +245,7 @@ func (a *app) noteCreate(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, "write note", err)
 		return
 	}
-	flash.Set(w, "notice", "Wrote "+n.Title+".")
+	flash.Set(w, r, "notice", "Wrote "+n.Title+".")
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -327,7 +327,7 @@ func (a *app) noteCorrect(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, "correct note", err)
 		return
 	}
-	flash.Set(w, "notice", "Corrected "+p.String("title")+".")
+	flash.Set(w, r, "notice", "Corrected "+p.String("title")+".")
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

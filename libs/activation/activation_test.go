@@ -255,7 +255,20 @@ func TestIdleMiddlewareHoldsWhileAStreamIsOpen(t *testing.T) {
 		<-release
 	})))
 	defer srv.Close()
+	// Runs before srv.Close: a failed check must not leave the handler
+	// holding Close open.
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
 
+	// Hold the process awake until the stream is open: on a loaded
+	// machine the request can reach the middleware after the boot
+	// timer's timeout, which would close Done before the stream began.
+	i.begin()
 	go func() {
 		res, err := http.Get(srv.URL)
 		if err == nil {
@@ -263,6 +276,7 @@ func TestIdleMiddlewareHoldsWhileAStreamIsOpen(t *testing.T) {
 		}
 	}()
 	<-started
+	i.end()
 	if n := i.InFlight(); n != 1 {
 		t.Fatalf("in flight: %d, want 1", n)
 	}

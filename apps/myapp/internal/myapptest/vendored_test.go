@@ -20,7 +20,11 @@ const vendoredTheme = "day"
 // record that the edit was on purpose, so the next reader (and the next
 // upgrade) can tell it from drift.
 var vendoredIsMine = map[string]bool{
-	// "tokens.css": true,
+	// live.js is the doorbell's client (libs/doorbell/live.js), which
+	// TestLiveJSIsTheDoorbells pins instead; rastrillo's own live.js
+	// diverged from it at v0.61.0.
+	"live.js": true,
+	// "core.css": true,
 	//
 	// Only the sidebar and console shells link shell.js and shell.css.
 	// An app on another shell that deletes them records it here, or this

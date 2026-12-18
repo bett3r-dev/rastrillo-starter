@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<!-- drawn mark -->
+<style>@media (prefers-color-scheme: dark){.a{fill:#7aa2ff}.b{fill:#0c0d0f}}</style>
+<rect class="b" width="64" height="64" rx="14" ry="14" fill="#fbfbfc"/><g transform="rotate(180 32 32)"><path class="a" fill="#1f56d6" d="M33.83 17.47 L46.17 41.36 Q48 44.92 44 44.92 L20 44.92 Q16 44.92 17.83 41.36 L30.17 17.47 Q32 13.92 33.83 17.47Z"/></g></svg>

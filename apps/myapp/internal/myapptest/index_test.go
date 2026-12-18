@@ -12,8 +12,8 @@ import (
 )
 
 // hashedStylesheet is the fingerprinted URL shape the index page
-// links: /static/tokens.<16 hex>.css.
-var hashedStylesheet = regexp.MustCompile(`/static/tokens\.[0-9a-f]{16}\.css`)
+// links: /static/core.<16 hex>.css.
+var hashedStylesheet = regexp.MustCompile(`/static/core\.[0-9a-f]{16}\.css`)
 
 // "/" is behind sign-in, so the public page is /signin.
 func TestSigninRenders(t *testing.T) {
@@ -58,9 +58,9 @@ func TestSigninLinksFingerprintedStylesheet(t *testing.T) {
 func TestBareAssetNameStaysFresh(t *testing.T) {
 	t.Parallel()
 	h, _ := newApp(t)
-	rec := get(t, h, "/static/tokens.css")
+	rec := get(t, h, "/static/core.css")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /static/tokens.css: status %d, want 200", rec.Code)
+		t.Fatalf("GET /static/core.css: status %d, want 200", rec.Code)
 	}
 	if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
 		t.Errorf("Cache-Control = %q, want no-cache", got)

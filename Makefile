@@ -11,12 +11,12 @@
 
 # The same named Go as every app's Makefile; toolchain-check holds
 # them equal. Raise all of them together with each Go security release.
-export GOTOOLCHAIN = go1.26.10
+export GOTOOLCHAIN = go1.27.5
 
 APPS := $(patsubst apps/%/,%,$(sort $(wildcard apps/*/)))
 SHARED := libs tools
 
-STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.7.0
+STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.8.0
 GITLEAKS := github.com/zricethezav/gitleaks/v8@v8.30.1
 

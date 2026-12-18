@@ -18,8 +18,8 @@
      data-rst-time               the same, on a time input — the script
                                  reads a clock rather than a calendar
      data-rst-date-words         the parser vocabulary, one JSON object
-                                 of |-separated spellings (see
-                                 ui/funcs.go's dateWords)
+                                 of |-separated spellings (the table's
+                                 date-words, i18n/<lang>.json)
      data-rst-date-set           the commit affordance's label
      data-rst-date-hint          guidance under the list, {example}
                                  substituted here with a date this
@@ -32,9 +32,11 @@
      data-rst-date-next-month    label for the overlay's forward one
      data-rst-date-results       live-region text, {n} substituted
      data-rst-date-result-one    live-region text for exactly one
-     data-rst-date-quick-*       the seven quick-pick labels: today,
-                                 tomorrow, next-week, plus-1h, plus-2h,
-                                 end-of-day, next-day
+     The seven quick-pick labels, one attribute each:
+       data-rst-date-quick-today, data-rst-date-quick-tomorrow,
+       data-rst-date-quick-next-week, data-rst-date-quick-plus-1h,
+       data-rst-date-quick-plus-2h, data-rst-date-quick-end-of-day,
+       data-rst-date-quick-next-day
      data-rst-range              on a WRAPPER around two armed inputs:
                                  the two pair up by DOM order (first is
                                  the start, second the end). The end
@@ -43,15 +45,16 @@
                                  an empty end to start + 1h when the
                                  start is committed.
 
-   ui/partials/field-date.html, field-time.html, field-datetime.html
-   and field-daterange.html emit all of it. Every string comes from the
-   framework's base catalog (rastrillo.ui.date_*) and rides out on
-   attributes, because this markup is built in the browser where the
-   catalog is out of reach — so this file carries no English
+   Every string arrives translated, and is looked up in three places,
+   in this order: the attribute on the input; the page's table,
+   self.fiestaStrings[lang], one object per language with these same
+   keys minus the data-rst- prefix, which i18n/<lang>.js fills and the
+   document's lang picks (fiestaWord, at the end of the file); then the
+   English fallback written here. So this file carries no English
    VOCABULARY: not one word the parser matches on is written here. It
-   does carry English fallbacks for the eleven labels it puts on
-   screen, exactly as select.js does, so the file still works standing
-   alone in a page that forgot an attribute.
+   does carry English fallbacks for the labels it puts on screen,
+   exactly as select.js does, so the file still works standing alone
+   in a page that forgot an attribute and links no table.
 
    The parser is a pure function of (text, vocabulary, locale tables,
    now). It knows no month names and no weekday names by heart: it asks
@@ -62,8 +65,8 @@
    cannot derive, and that half arrives translated on the attribute.
 
    The pure half is exported for Node at the bottom of the file, behind
-   a guard a browser never takes; ui/datetime_node.mjs drives it
-   against ui/testdata/datetime/*.json.
+   a guard a browser never takes; check/node/datetime_node.mjs drives
+   it against check/testdata/datetime/*.json.
 
    Two things live NEXT to the strict grammar rather than inside it.
    parseAll offers a reading where the grammar refuses one, by finishing
@@ -73,9 +76,9 @@
    outright — and every completion is shown with its date written out
    before anyone commits it.
 
-   And the calendar itself is ui/calendar.js, a sibling file. This one
+   And the calendar itself is calendar.js, a sibling file. This one
    reads and writes dates as TEXT; that one draws six weeks of them.
-   The seam is window.rastrilloCalendar, looked up at enhance time, so
+   The seam is window.fiestaCalendar, looked up at enhance time, so
    an app that ships this file without that one still has a working
    field — the button falls back to the browser's own picker, the same
    way everything here falls back when an attribute is missing. */
@@ -498,6 +501,14 @@
         pos += m[0].length;
         continue;
       }
+      // A numeric date with its year is one token, or pt-PT, which
+      // writes "sexta, 25/12/2026, 15:30", could not read itself back.
+      m = /^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})(?!\d)/.exec(s.slice(pos));
+      if (m) {
+        push({ t: "ndate", d: +m[1], mo: +m[2], y: +m[3] }, pos, pos + m[0].length);
+        pos += m[0].length;
+        continue;
+      }
       hit = matchAt(s, pos, idx);
       if (hit) { push(hit.tok, pos, pos + hit.len); pos += hit.len; continue; }
       m = /^\d+/.exec(s.slice(pos));
@@ -564,13 +575,14 @@
     // Numeric d/m[/y], day first — and swapped where only the other
     // reading can be true, so a pasted 12/25/2027 is understood rather
     // than refused.
+    function dmy(day, mon, year) {
+      if (mon > 12 && day <= 12) { var swap = day; day = mon; mon = swap; }
+      return makeDate(year === undefined ? inferYear(now, mon - 1, day) : year < 100 ? 2000 + year : year,
+        mon - 1, day, clockH, clockM);
+    }
     m = /^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2}|\d{4}))?$/.exec(raw);
     if (m) {
-      var day = +m[1], mon = +m[2] - 1, swap;
-      if (mon > 11 && day <= 12) { swap = day; day = +m[2]; mon = swap - 1; }
-      var year = m[3] === undefined ? inferYear(now, mon, day)
-        : (+m[3] < 100 ? 2000 + +m[3] : +m[3]);
-      d = makeDate(year, mon, day, clockH, clockM);
+      d = dmy(+m[1], +m[2], m[3] === undefined ? undefined : +m[3]);
       return d ? { date: d, hasDate: true, hasTime: false } : null;
     }
 
@@ -787,7 +799,16 @@
       if (hasTime && (h > 23 || mi > 59)) return null;
     }
 
-    // The calendar.
+    // The calendar. A weekday beside a numeric date is decoration, as
+    // it is beside a month name below.
+    var nd = findKind("ndate");
+    if (!hasDate && nd >= 0) {
+      used[nd] = true;
+      if (findRole("weekday") >= 0) used[findRole("weekday")] = true;
+      date = dmy(toks[nd].d, toks[nd].mo, toks[nd].y);
+      if (!date) return null;
+      hasDate = true;
+    }
     if (!hasDate) {
       var tod = find("today"), tom = find("tomorrow"), yes = find("yesterday");
       if (tom >= 0) { date = shiftDays(now, 1); used[tom] = true; hasDate = true; }
@@ -1038,7 +1059,65 @@
      Everything below is behind the document guard, so Node loads the
      parser above and nothing else. */
 
+  // The English vocabulary, i18n/en.json's date-words: the fallback
+  // when neither the attribute nor a loaded table spells one, as the
+  // labels fall back to their English. check/datetime_test.go holds
+  // it to the shipped table, so a word improved there is improved
+  // here. Before the page half, which scans at once on a document
+  // that has already parsed (a deferred or late-loaded script): a var
+  // assigned after that scan would be undefined to every field it
+  // enhanced.
+  var ENGLISH_WORDS = {
+    ago: "ago", am: "am|a.m.", at: "at", day: "day|days", hour: "hour|hours|h", in: "in",
+    last: "last", midnight: "midnight", minute: "minute|minutes|min|mins|m",
+    month: "month|months", next: "next", noon: "noon|midday", pm: "pm|p.m.",
+    today: "today", tomorrow: "tomorrow", week: "week|weeks", yesterday: "yesterday"
+  };
+
+  // An element with no attributes, for a lookup that skips the one on
+  // the field.
+  var NO_ATTRIBUTE = { getAttribute: function () { return null; } };
+
+  // The parser's vocabulary for one field: the attribute (JSON text),
+  // else the page's table (the object), else English. An attribute
+  // that is not JSON is as good as absent, so a Spanish page with a
+  // broken attribute still reads its Spanish table before English.
+  function vocabulary(native) {
+    var words = fiestaWord(native, "date-words", ENGLISH_WORDS);
+    if (typeof words === "string") {
+      try {
+        words = JSON.parse(words);
+      } catch (e) {
+        words = fiestaWord(NO_ATTRIBUTE, "date-words", ENGLISH_WORDS);
+      }
+    }
+    return words || ENGLISH_WORDS;
+  }
+
   if (typeof document !== "undefined") {
+
+    // Resets, per form, for the commit a blur queues. A reset that is
+    // dispatched after the blur and before its timer blanks the box,
+    // and the commit would empty the field the reset restored; so the
+    // commit waits while any reset for its form is still deciding
+    // (resetsPending), and then runs only if no reset was accepted
+    // since it was queued (resetsAccepted). Whether a reset was
+    // accepted is known only once it has been dispatched, so it is
+    // counted in a timer, where defaultPrevented is final; a cancelled
+    // reset is never counted; and nothing ever clears a count, so a
+    // later reset cannot erase an earlier one's protection. One
+    // listener for every field, registered before any field's own.
+    var resetsPending = new WeakMap(), resetsAccepted = new WeakMap();
+    function tally(map, form) { return (form && map.get(form)) || 0; }
+    function count(map, form, by) { if (form) map.set(form, tally(map, form) + by); }
+    document.addEventListener("reset", function (e) {
+      var form = e.target;
+      count(resetsPending, form, 1);
+      setTimeout(function () {
+        count(resetsPending, form, -1);
+        if (!e.defaultPrevented) count(resetsAccepted, form, 1);
+      }, 0);
+    });
 
     var CAL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
       'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
@@ -1097,11 +1176,6 @@
     // paragraph is where the fix starts.
     function canPick(el) { return !!el.showPicker; }
 
-    function attr(el, name, fallback) {
-      var v = el.getAttribute(name);
-      return v === null || v === "" ? fallback : v;
-    }
-
     function enhance(native) {
       if (native.dataset.rstEnhanced) return null; // idempotent: safe to re-scan
       native.dataset.rstEnhanced = "true";
@@ -1110,32 +1184,27 @@
       var locale = document.documentElement.getAttribute("lang") || undefined;
       var tbl = tables(locale);
       var fmt = formatter(locale, kind);
-      var vocab = {};
-      try {
-        vocab = JSON.parse(attr(native, "data-rst-date-words", "{}")) || {};
-      } catch (e) {
-        vocab = {};
-      }
+      var vocab = vocabulary(native);
 
       var id = native.id || "rst-dtp-" + ++seq;
       var listId = id + "-listbox";
-      var setLabel = attr(native, "data-rst-date-set", "Set");
-      var hintText = attr(native, "data-rst-date-hint", "");
-      var pickLabel = attr(native, "data-rst-date-pick", "Open the calendar");
-      var clockLabel = attr(native, "data-rst-date-pick-time", "Open the clock");
-      var calLabel = attr(native, "data-rst-date-calendar", "Calendar");
-      var prevLabel = attr(native, "data-rst-date-prev-month", "Previous month");
-      var nextLabel = attr(native, "data-rst-date-next-month", "Next month");
-      var manyFmt = attr(native, "data-rst-date-results", "{n} suggestions");
-      var oneFmt = attr(native, "data-rst-date-result-one", "1 suggestion");
+      var setLabel = fiestaWord(native, "date-set", "Set");
+      var hintText = fiestaWord(native, "date-hint", "");
+      var pickLabel = fiestaWord(native, "date-pick", "Open the calendar");
+      var clockLabel = fiestaWord(native, "date-pick-time", "Open the clock");
+      var calLabel = fiestaWord(native, "date-calendar", "Calendar");
+      var prevLabel = fiestaWord(native, "date-prev-month", "Previous month");
+      var nextLabel = fiestaWord(native, "date-next-month", "Next month");
+      var manyFmt = fiestaWord(native, "date-results", "{n} suggestions");
+      var oneFmt = fiestaWord(native, "date-result-one", "1 suggestion");
       var quick = {
-        today: attr(native, "data-rst-date-quick-today", "Today"),
-        tomorrow: attr(native, "data-rst-date-quick-tomorrow", "Tomorrow"),
-        nextWeek: attr(native, "data-rst-date-quick-next-week", "In a week"),
-        plus1h: attr(native, "data-rst-date-quick-plus-1h", "An hour later"),
-        plus2h: attr(native, "data-rst-date-quick-plus-2h", "Two hours later"),
-        endOfDay: attr(native, "data-rst-date-quick-end-of-day", "End of that day"),
-        nextDay: attr(native, "data-rst-date-quick-next-day", "Same time next day")
+        today: fiestaWord(native, "date-quick-today", "Today"),
+        tomorrow: fiestaWord(native, "date-quick-tomorrow", "Tomorrow"),
+        nextWeek: fiestaWord(native, "date-quick-next-week", "In a week"),
+        plus1h: fiestaWord(native, "date-quick-plus-1h", "An hour later"),
+        plus2h: fiestaWord(native, "date-quick-plus-2h", "Two hours later"),
+        endOfDay: fiestaWord(native, "date-quick-end-of-day", "End of that day"),
+        nextDay: fiestaWord(native, "date-quick-next-day", "Same time next day")
       };
 
       var wrap = document.createElement("div");
@@ -1336,7 +1405,7 @@
       // the same posture this file takes towards a missing attribute.
       // A page that links one script and not the other gets the old
       // behaviour rather than a dead control.
-      var makeCal = (typeof window !== "undefined" && window.rastrilloCalendar) || null;
+      var makeCal = (typeof window !== "undefined" && window.fiestaCalendar) || null;
       var cal = null;
 
       if (makeCal && kind !== "time") {
@@ -1432,6 +1501,7 @@
       }
 
       function openList() {
+        if (locked()) return;
         if (cal) cal.close();
         mode = "list";
         list.hidden = false;
@@ -1443,6 +1513,7 @@
       }
 
       function openCal() {
+        if (locked()) return;
         list.hidden = true;
         active = -1;
         input.removeAttribute("aria-activedescendant");
@@ -1463,6 +1534,7 @@
       // list element and the same keys as the suggestions — one popup,
       // one Escape, one set of arrows.
       function openSlots() {
+        if (locked()) return;
         var base = current() || new Date();
         var day = midnight(base);
         var want = base.getHours() * 60 + base.getMinutes();
@@ -1492,7 +1564,48 @@
         }
       }
 
+      // The native field's own state. A disabled field is disabled
+      // throughout, box and button. A readonly one shows its value and
+      // refuses every way of changing it: typing, the suggestions, the
+      // quick picks, the grid and the clock. Followed as the attributes
+      // change, and read again at each commit, since a disabled
+      // <fieldset> sets neither attribute; the box needs no mirror for
+      // that, sitting inside the same fieldset as the field.
+      function locked() { return native.readOnly || native.matches(":disabled"); }
+      // The field is hidden, so its states show on the box. It says the
+      // field is required (aria-required: the box never validates, so the
+      // form has one control to refuse) and invalid: the field's
+      // aria-invalid, a server's, else "true" from when the browser
+      // refuses the field until it is valid (refused).
+      var refused = false;
+      function states() {
+        if (refused && (native.validity.valid || !native.willValidate)) refused = false;
+        var bad = native.getAttribute("aria-invalid") || (refused ? "true" : "");
+        if (native.required) input.setAttribute("aria-required", "true");
+        else input.removeAttribute("aria-required");
+        if (bad) input.setAttribute("aria-invalid", bad);
+        else input.removeAttribute("aria-invalid");
+      }
+      function follow() {
+        input.disabled = native.disabled;
+        input.readOnly = native.readOnly;
+        if (pick) pick.disabled = native.disabled || native.readOnly;
+        if (locked()) closeAll();
+        states();
+      }
+      new MutationObserver(follow).observe(native, { attributes: true,
+        attributeFilter: ["disabled", "readonly", "required", "aria-invalid", "min", "max", "step", "value"] });
+      // A later listener, or the page, may fix the field: look again.
+      function again() { states(); if (refused) setTimeout(states, 0); }
+      native.addEventListener("invalid", function () { refused = true; again(); });
+      native.addEventListener("change", again);
+      input.addEventListener("focus", function () { if (refused) states(); });
+      follow();
+
       function commit(date, hasTime) {
+        // A field that cannot be changed is not changed, whichever
+        // way the value arrived: the box goes back to what it holds.
+        if (locked()) { paint(); closeAll(); return; }
         // Ours, so the change listener below leaves the repaint alone:
         // this path has already painted.
         mine = true;
@@ -1505,6 +1618,7 @@
       }
 
       function commitText() {
+        if (locked()) { paint(); return; }
         var text = input.value.trim();
         if (!text) {
           // Cleared on purpose: an emptied field empties the carrier,
@@ -1595,12 +1709,21 @@
       // say and slammed the panel shut under the cursor. A tick later
       // the answer is not in doubt — document.activeElement is either
       // back inside this field or it is not.
+      // A reset accepted after the blur wins over its commit: the reset
+      // has blanked the box, and committing that blank would empty the
+      // field the reset restored (the accounting is at the top of the
+      // page half). A cancelled reset changes nothing, so the commit
+      // goes through as it would have.
       wrap.addEventListener("focusout", function () {
-        setTimeout(function () {
+        var form = native.form, at = tally(resetsAccepted, form);
+        var settle = function () {
           if (wrap.contains(document.activeElement)) return;
+          if (tally(resetsPending, form) > 0) { setTimeout(settle, 0); return; }
+          if (tally(resetsAccepted, form) !== at) return;
           commitText();
           closeAll();
-        }, 0);
+        };
+        setTimeout(settle, 0);
       });
 
       if (pick) {
@@ -1645,6 +1768,24 @@
         if (mine) return;
         if (mode && document.activeElement === input) return;
         paint();
+      });
+
+      // A form reset dispatches no change: the carrier goes back to
+      // its default, and the box, whose own default is empty, goes
+      // blank, so the page would show nothing while the form posted a
+      // date. The controls take their reset values only after the
+      // event has been dispatched, so the repaint waits a task, and a
+      // reset that a listener cancelled leaves everything as it was.
+      // On the document, since the field's form is read when the
+      // reset happens, not when the field was enhanced.
+      document.addEventListener("reset", function (e) {
+        if (e.target !== native.form) return;
+        setTimeout(function () {
+          if (e.defaultPrevented) return;
+          closeAll();
+          paint();
+          states();
+        }, 0);
       });
 
       paint();
@@ -1696,14 +1837,49 @@
     }
   }
 
-  // The pure half, for ui/datetime_node.mjs. A browser has no `module`
-  // and never takes this branch.
+  /* ── the strings ─────────────────────────────────────────────────
+     The attribute, then the page's table, then the fallback (the
+     header says why). select.js carries the same two functions, so
+     each enhancement stays one script tag; check/strings_test.go holds
+     the two copies identical. */
+
+  // The table for a tag: an exact match whatever its case, else the
+  // first in its primary language (pt-BR reads pt-PT), else null.
+  function fiestaPickLang(tag, registry) {
+    var want = String(tag || "").toLowerCase();
+    if (!want) return null;
+    var keys = Object.keys(registry || {}), i;
+    for (i = 0; i < keys.length; i++) {
+      if (keys[i].toLowerCase() === want) return keys[i];
+    }
+    var primary = want.split("-")[0];
+    for (i = 0; i < keys.length; i++) {
+      if (keys[i].toLowerCase().split("-")[0] === primary) return keys[i];
+    }
+    return null;
+  }
+
+  function fiestaWord(el, key, fallback) {
+    var v = el.getAttribute("data-rst-" + key);
+    if (v !== null && v !== "") return v;
+    var registry = (typeof self !== "undefined" && self.fiestaStrings) || {};
+    var lang = fiestaPickLang(document.documentElement.lang, registry);
+    var table = lang ? registry[lang] : null;
+    return table && table[key] !== undefined && table[key] !== "" ? table[key] : fallback;
+  }
+
+  // The pure half, for check/node/datetime_node.mjs, and the lookup
+  // for node/strings_node.mjs. A browser has no `module` and never
+  // takes this branch.
   if (typeof module !== "undefined" && module && module.exports) {
     module.exports = {
       parse: parse,
       parseAll: parseAll,
       tables: tables,
-      displayOptions: displayOptions
+      displayOptions: displayOptions,
+      vocabulary: vocabulary,
+      fiestaPickLang: fiestaPickLang,
+      fiestaWord: fiestaWord
     };
   }
 })();

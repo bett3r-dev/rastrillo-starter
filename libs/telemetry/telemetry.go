@@ -29,7 +29,6 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetrichttp"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
-	"go.opentelemetry.io/otel/log/global"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -118,7 +117,7 @@ func Setup(ctx context.Context, cfg Config) (*Telemetry, error) {
 		return nil, t.fail(ctx, err)
 	}
 	lp := sdklog.NewLoggerProvider(sdklog.WithProcessor(sdklog.NewBatchProcessor(le)), sdklog.WithResource(res))
-	global.SetLoggerProvider(lp)
+	otel.SetLoggerProvider(lp)
 	t.shutdown = append(t.shutdown, lp.Shutdown)
 	t.Logs = otelslog.NewHandler(Scope, otelslog.WithLoggerProvider(lp))
 	return t, nil

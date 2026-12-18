@@ -18,7 +18,7 @@
 
    THE SEAM. This file publishes one function on the page:
 
-     window.rastrilloCalendar(cfg) -> a panel
+     window.fiestaCalendar(cfg) -> a panel
 
    datetime.js reads it at enhance time and falls back to the native
    picker when it is absent, so a page that links one script and not
@@ -38,7 +38,7 @@
    locale's own digits, and starts its weeks on the day that locale
    starts weeks on. The three functions that decide all of it are pure
    and exported for Node at the bottom of the file, behind a guard a
-   browser never takes; ui/datetime_node.mjs drives them with
+   browser never takes; check/node/datetime_node.mjs drives them with
    --calendar. */
 (function (global) {
   "use strict";
@@ -517,11 +517,11 @@
       };
     }
 
-    global.rastrilloCalendar = makePanel;
+    global.fiestaCalendar = makePanel;
   }
 
-  // The pure half, for ui/datetime_node.mjs --calendar. A browser has
-  // no `module` and never takes this branch.
+  // The pure half, for check/node/datetime_node.mjs --calendar. A
+  // browser has no `module` and never takes this branch.
   if (typeof module !== "undefined" && module && module.exports) {
     module.exports = {
       firstDayOfWeek: firstDayOfWeek,

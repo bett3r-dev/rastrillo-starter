@@ -66,7 +66,8 @@ func TestARecordIsAmadansCommit(t *testing.T) {
 	if got := git(t, r, "log", "-1", "--format=%B", ref); got != `{"v":1,"type":"usage","ts":"2026-09-26T10:23:35Z","session":"6a6756fd","model":"claude-opus-5","tokens":{"in":32,"cache_read":2608069,"cache_new":18539,"out":9149}}` {
 		t.Errorf("usage message:\n%s", got)
 	}
-	if got := git(t, r, "log", "-1", "--format=%T|%an <%ae>|%cn|%aI", ref); got != "4b825dc642cb6eb9a060e54bf8d69288fbee4904|amadan-ledger <ledger@amadan>|amadan-ledger|2026-09-26T10:23:35Z" {
+	// git prints UTC as Z or as +00:00, by version.
+	if got := strings.Replace(git(t, r, "log", "-1", "--format=%T|%an <%ae>|%cn|%aI", ref), "+00:00", "Z", 1); got != "4b825dc642cb6eb9a060e54bf8d69288fbee4904|amadan-ledger <ledger@amadan>|amadan-ledger|2026-09-26T10:23:35Z" {
 		t.Errorf("record commit: %s", got)
 	}
 	if got := git(t, r, "rev-list", "--count", ref); got != "2" {

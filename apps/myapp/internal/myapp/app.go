@@ -12,6 +12,9 @@ import (
 	"amadan.net/rastrillo/rastrillo"
 	"amadan.net/rastrillo/rastrillo/csrf"
 	"amadan.net/rastrillo/rastrillo/db"
+	// The formatting pack of rastrillo's default locale, en: since
+	// v0.61.0 rastrillo refuses to start without it.
+	_ "amadan.net/rastrillo/rastrillo/locales/en"
 	"amadan.net/rastrillo/rastrillo/migrate"
 	"amadan.net/rastrillo/rastrillo/password"
 	"amadan.net/rastrillo/rastrillo/perf"

@@ -1,19 +1,13 @@
 /* rastrillo.js — the fragment shim. First-party, dependency-free, and
-   almost entirely inert: the polling section answers only to an opt-in
-   data attribute, and everything it enhances also works with scripts
-   disabled (a status page's <noscript> meta refresh). This file is
-   app-owned from the moment it is scaffolded — edit it like any other
-   static file.
+   inert: the polling section answers only to an opt-in data attribute,
+   and everything it enhances also works with scripts disabled (a
+   status page's <noscript> meta refresh). This file is app-owned from
+   the moment it is scaffolded — edit it like any other static file.
 
-   One section is on by default instead, because it has no per-instance
-   decision to make: light dismiss for the menu idioms, keyed off the
-   rst-dropdown / rst-row-menu attributes — a menu that closes on an
-   outside click on one screen and not the next is worse than either
-   rule applied everywhere. Delete it to opt the whole app out.
-
-   The busy rule, which used to live here too, is busy.js: link it and
-   every submit button in every form is covered; leave it out and none
-   is.
+   Menu dismiss, the switch's drag, the touch listener and the colour
+   scheme menu's in-place apply are Fiesta's fiesta.js, which every
+   page loads beside this file. An older rastrillo.js held them too;
+   running that one beside fiesta.js is not supported.
 
    Vocabulary:
      data-poll="URL"       fetch URL for an HTML fragment, replace this
@@ -28,28 +22,22 @@
                            no flapping); a browser without EventSource
                            never leaves the timer path
 
-   select.js is a sibling file following exactly these rules, kept
-   separate so this one stays small enough to read in one sitting. It
-   answers data-rst-select on a <select>, which field-select emits past
-   ten options.
-
    Every poll carries the request header Rastrillo-Fragment: 1, which
    marks the request as a shim poll so a handler can tell it apart from
    direct navigation. Reserved: the framework's own handlers do not
    read it today.
 
-   Menus: an open <details rst-dropdown>, <details rst-row-menu>, a
-   nested <details rst-menu-group>, or the topbar's and console's narrow
-   <details rst-shell-menu> card (whose content is its next sibling, the
-   tail) closes on an outside click and on Escape, in EITHER spelling,
-   so upgrading this file before running `rastrillo markup` leaves no
-   dead menus. Exclusivity stays native.
-
    A polled response may answer 204 with a Rastrillo-Location header
    instead of a fragment; the shim navigates there, but only to a local
    path. 403 and 404 end the poll for good — the job was swept, or was
    never yours. Any other fetch error backs off (doubling to a 30s cap)
-   and keeps trying — a network blip must not strand a status page. */
+   and keeps trying — a network blip must not strand a status page.
+
+   The scheme cookie. fiesta.js applies a choice from the colour-scheme
+   menu in place, so its form never reaches the server; this file
+   writes the cookie that form would have set, from the rst-scheme
+   event fiesta.js dispatches, so the next render paints the same
+   scheme first. */
 (function () {
   "use strict";
 
@@ -131,107 +119,13 @@
     schedule();
   }
 
-  // Light dismiss — the one behaviour the native disclosure genuinely
-  // cannot do, which is the shim's whole admission rule. A <details>
-  // menu closes on a second click of its own summary and on nothing
-  // else: not on a click elsewhere on the page, not on Escape. Both are
-  // what every menu anywhere else does, and neither is expressible in
-  // HTML or CSS.
-  //
-  // Two delegated listeners on the document, never one per element, so a
-  // dropdown that arrives inside a polled fragment is covered the moment
-  // it lands and re-scanning can never double-bind. Capture phase, so a
-  // page whose own handler stops propagation cannot leave a menu stuck
-  // open.
-  //
-  // The scriptless baseline is untouched: with this file removed, the
-  // menus still toggle and the native <details name> group still keeps
-  // one open at a time.
-  //
-  // The nested rst-menu-group is in MENUS even though it is never in the
-  // <details name> group with its parent — the two mechanisms answer
-  // different questions. The name group decides which menus may be open
-  // at once, and a submenu must be exempt from it or opening one would
-  // close the menu around it. Dismissal is not exclusivity: a submenu
-  // left open behind its closing parent is still open the next time the
-  // parent opens, which is a menu remembering a state the user has no
-  // way to see. Listing it here also gives the natural behaviour of
-  // clicking elsewhere INSIDE the parent closing the submenu — the
-  // contains(except) test below already draws that line for free.
-  //
-  // The old sidebar drawer and the toggle-block are deliberately absent
-  // from MENUS: neither is a menu, and closing one because a click
-  // landed elsewhere would fight the user. The topbar's and console's
-  // narrow Menu IS in, since it became a floating card: an overlay, which
-  // is what this list is for. It is not in the rst-menus name group,
-  // which is document-wide; there, opening the account menu inside the
-  // card would close the card around it.
-  var MENUS = "[rst-dropdown][open],[rst-menu-group][open],[rst-row-menu][open]";
-  MENUS += "," + MENUS.replace(/\[(rst[-\w]+)\]/g, ".$1");
-  // Written out rather than derived: the class spelling of rst-shell-menu
-  // is .rst-shell__menu, which the rewrite above would spell wrong. Only
-  // in a topbar, or a console whose root names its view: a console
-  // layout from before the phone index gates its RAIL on this [open],
-  // and dismissing it there closed the whole navigation on a tap at a
-  // group label. No :is(), so an older engine still parses the list.
-  MENUS += ",[rst-shell-topbar] [rst-shell-menu][open],[rst-shell-console~=page] [rst-shell-menu][open],[rst-shell-console~=index] [rst-shell-menu][open]";
-  MENUS += ",.rst-shell-topbar .rst-shell__menu[open],.rst-shell-console--page .rst-shell__menu[open],.rst-shell-console--index .rst-shell__menu[open]";
-  var TAIL = "[rst-shell-tail],.rst-shell__tail";
-
-  // menuAround is closest(MENUS) plus one logical parent. The card's
-  // content (the tail) is the shell menu's next SIBLING, not its child,
-  // so without this a click on the account menu inside the card would
-  // close the card, and Escape from a plain nav link in it would find no
-  // menu at all. Only while the Menu summary is rendered: at 800px and
-  // up it is display: none, while a <details> opened at 390 and then
-  // widened keeps [open], and climbing to it would hand focus to a
-  // summary nobody can see.
-  function menuAround(node) {
-    var d = node.closest(MENUS), t, s;
-    if (d) return d;
-    t = node.closest(TAIL);
-    d = t && t.previousElementSibling;
-    s = d && d.matches(MENUS) && d.querySelector("summary");
-    return s && s.getClientRects().length ? d : null;
-  }
-
-  // except is the clicked node: every menu around it, directly or through
-  // menuAround's climb, stays open, which is what keeps a click on a menu
-  // item, or on the summary of a menu being opened right now, from
-  // closing the thing being used.
-  function closeMenus(except) {
-    var keep = [], m;
-    for (m = except && except.closest && menuAround(except); m; m = m.parentElement && menuAround(m.parentElement)) keep.push(m);
-    document.querySelectorAll(MENUS).forEach(function (d) {
-      if (keep.indexOf(d) < 0 && !(except && d.contains(except))) d.open = false;
-    });
-  }
-
-  function dismissMenus(e) {
-    if (e.type === "click") { closeMenus(e.target); return; }
-    if (e.key !== "Escape") return;
-    // Focus is about to be inside a subtree that is no longer rendered,
-    // which strands a keyboard user at the top of the document. Hand it
-    // back to the summary that opened the menu.
-    var el = document.activeElement;
-    var host = el && el.closest ? menuAround(el) : null;
-    // Climb to the OUTERMOST open menu around the focus. menuAround
-    // finds the innermost, which for focus inside a submenu is the
-    // submenu, and for focus in the account menu inside the card is the
-    // account menu: their summaries are inside the thing about to close,
-    // so focusing one would hand focus to something no longer rendered.
-    while (host && host.parentElement && menuAround(host.parentElement)) {
-      host = menuAround(host.parentElement);
-    }
-    closeMenus(null);
-    if (host) {
-      var summary = host.querySelector("summary");
-      if (summary) summary.focus();
-    }
-  }
-
-  document.addEventListener("click", dismissMenus, true);
-  document.addEventListener("keydown", dismissMenus, true);
+  // The cookie is the server's own (name, path, age, SameSite; see
+  // scheme.go), or a reload paints the scheme the reader just left.
+  // System is no cookie, as on the server.
+  document.addEventListener("rst-scheme", function (e) {
+    var s = e.detail && e.detail.scheme, on = s === "light" || s === "dark";
+    document.cookie = "rastrillo_scheme=" + (on ? s + "; Max-Age=31536000" : "; Max-Age=0") + "; Path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+  });
 
   function scan() {
     document.querySelectorAll("[data-poll]").forEach(poll);
